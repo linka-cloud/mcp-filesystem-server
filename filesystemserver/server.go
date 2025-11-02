@@ -1,9 +1,10 @@
 package filesystemserver
 
 import (
-	"github.com/mark3labs/mcp-filesystem-server/filesystemserver/handler"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+
+	"github.com/mark3labs/mcp-filesystem-server/filesystemserver/handler"
 )
 
 var Version = "dev"
@@ -21,6 +22,8 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 		server.WithResourceCapabilities(true, true),
 	)
 
+	readOnly := true
+
 	// Register resource handlers
 	s.AddResource(mcp.NewResource(
 		"file://",
@@ -36,6 +39,7 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 			mcp.Description("Path to the file to read"),
 			mcp.Required(),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleReadFile)
 
 	s.AddTool(mcp.NewTool(
@@ -58,6 +62,7 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 			mcp.Description("Path of the directory to list"),
 			mcp.Required(),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleListDirectory)
 
 	s.AddTool(mcp.NewTool(
@@ -96,16 +101,17 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 	), h.HandleMoveFile)
 
 	s.AddTool(mcp.NewTool(
-		"search_files",
-		mcp.WithDescription("Recursively search for files and directories matching a pattern."),
+		"find_files",
+		mcp.WithDescription("Recursively search for files and directories paths matching a pattern."),
 		mcp.WithString("path",
 			mcp.Description("Starting path for the search"),
 			mcp.Required(),
 		),
 		mcp.WithString("pattern",
-			mcp.Description("Search pattern to match against file names"),
+			mcp.Description("Glob search pattern to match against file names"),
 			mcp.Required(),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleSearchFiles)
 
 	s.AddTool(mcp.NewTool(
@@ -115,11 +121,13 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 			mcp.Description("Path to the file or directory"),
 			mcp.Required(),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleGetFileInfo)
 
 	s.AddTool(mcp.NewTool(
 		"list_allowed_directories",
 		mcp.WithDescription("Returns the list of directories that this server is allowed to access."),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleListAllowedDirectories)
 
 	s.AddTool(mcp.NewTool(
@@ -130,6 +138,7 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 			mcp.Required(),
 			mcp.Items(map[string]any{"type": "string"}),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleReadMultipleFiles)
 
 	s.AddTool(mcp.NewTool(
@@ -145,6 +154,7 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 		mcp.WithBoolean("follow_symlinks",
 			mcp.Description("Whether to follow symbolic links (default: false)"),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleTree)
 
 	s.AddTool(mcp.NewTool(
@@ -186,11 +196,11 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 		"search_within_files",
 		mcp.WithDescription("Search for text within file contents. Unlike search_files which only searches file names, this tool scans the actual contents of text files for matching substrings. Binary files are automatically excluded from the search. Reports file paths and line numbers where matches are found."),
 		mcp.WithString("path",
-			mcp.Description("Starting path for the search (must be a directory)"),
+			mcp.Description("Starting path for the search (must be a directory), required"),
 			mcp.Required(),
 		),
 		mcp.WithString("substring",
-			mcp.Description("Text to search for within file contents"),
+			mcp.Description("Text to search for within file contents, required, cannot be empty"),
 			mcp.Required(),
 		),
 		mcp.WithNumber("depth",
@@ -199,6 +209,7 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 		mcp.WithNumber("max_results",
 			mcp.Description("Maximum number of results to return (default: 1000)"),
 		),
+		mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: &readOnly}),
 	), h.HandleSearchWithinFiles)
 
 	return s, nil
