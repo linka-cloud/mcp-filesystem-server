@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -213,9 +215,11 @@ func (fs *FilesystemHandler) HandleSearchWithinFiles(
 func searchWithinFiles(
 	rootPath, substring string, maxDepth int, maxResults int, fs *FilesystemHandler,
 ) ([]SearchResult, error) {
+	var mu sync.RWMutex
 	var results []SearchResult
-	resultCount := 0
+	var wg sync.WaitGroup
 	currentDepth := 0
+	inflight := make(chan struct{}, 1000)
 
 	// Walk the directory tree
 	err := filepath.Walk(
@@ -225,10 +229,14 @@ func searchWithinFiles(
 				return nil // Skip errors and continue
 			}
 
+			mu.RLock()
+			resultCount := len(results)
 			// Check if we've reached the maximum number of results
 			if resultCount >= maxResults {
+				mu.RUnlock()
 				return filepath.SkipDir
 			}
+			mu.RUnlock()
 
 			// Try to validate path
 			validPath, err := fs.validatePath(path)
@@ -263,59 +271,63 @@ func searchWithinFiles(
 				return nil
 			}
 
-			// Determine MIME type and skip non-text files
-			mimeType := detectMimeType(validPath)
-			if !isTextFile(mimeType) {
-				return nil
-			}
+			inflight <- struct{}{}
+			wg.Go(func() {
+				defer func() { <-inflight }()
+				// Determine MIME type and skip non-text files
+				mimeType := detectMimeType(validPath)
+				if !isTextFile(mimeType) {
+					return
+				}
 
-			// Open the file and search for the substring
-			file, err := os.Open(validPath)
-			if err != nil {
-				return nil // Skip files that can't be opened
-			}
-			defer file.Close()
+				// Open the file and search for the substring
+				file, err := os.Open(validPath)
+				if err != nil {
+					return // Skip files that can't be opened
+				}
+				defer file.Close()
 
-			// Create a scanner to read the file line by line
-			scanner := bufio.NewScanner(file)
-			lineNum := 0
+				// Create a scanner to read the file line by line
+				scanner := bufio.NewScanner(file)
+				lineNum := 0
 
-			// Scan each line
-			for scanner.Scan() {
-				lineNum++
-				line := scanner.Text()
+				// Scan each line
+				for scanner.Scan() {
+					lineNum++
+					line := scanner.Text()
 
-				// Check if the line contains the substring
-				if strings.Contains(line, substring) {
-					// Add to results
-					results = append(results, SearchResult{
-						FilePath:    validPath,
-						LineNumber:  lineNum,
-						LineContent: line,
-						ResourceURI: pathToResourceURI(validPath),
-					})
-					resultCount++
-
-					// Check if we've reached the maximum results
-					if resultCount >= maxResults {
-						return filepath.SkipDir
+					// Check if the line contains the substring
+					if strings.Contains(line, substring) {
+						// Add to results
+						mu.Lock()
+						results = append(results, SearchResult{
+							FilePath:    validPath,
+							LineNumber:  lineNum,
+							LineContent: line,
+							ResourceURI: pathToResourceURI(validPath),
+						})
+						mu.Unlock()
 					}
 				}
-			}
 
-			// Check for scanner errors
-			if err := scanner.Err(); err != nil {
-				return nil // Skip files with scanning errors
-			}
+				// Check for scanner errors
+				if err := scanner.Err(); err != nil {
+					return // Skip files with scanning errors
+				}
+
+			})
 
 			return nil
 		},
 	)
 
+	wg.Wait()
 	if err != nil {
 		return nil, err
 	}
-
+	slices.SortFunc(results, func(a, b SearchResult) int {
+		return strings.Compare(a.FilePath, b.FilePath)
+	})
 	return results, nil
 }
 
